@@ -1,9 +1,9 @@
-
 """FM modulation and demodulation. Owner: Joud."""
 
 import numpy as np
 from scipy.signal import hilbert
 import matplotlib.pyplot as plt
+from signal_preparation import lowpass_filter
 
 
 def fm_modulate(message, fs, fc, deviation):
@@ -44,7 +44,7 @@ def fm_demodulate(received, fs, fc, deviation=1.0):
         ([recovered[0]], recovered)
     )
 
-    return recovered
+    return lowpass_filter(recovered, 3000, fs)
 
 
 def calculate_modulation_index(deviation, fm):
