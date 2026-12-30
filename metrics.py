@@ -15,6 +15,8 @@ from scipy import signal as sp
 
 from signal_preparation import calculate_power
 
+EDGE = 9_600      # samples left out at each end (50 ms at 192 kHz)
+
 
 def normalize_power(modulated, target_power=1.0):
     """Scale a transmitted signal to a fixed mean-square power."""
@@ -41,20 +43,30 @@ def align_signals(reference, recovered, max_lag=2_000):
     return reference[:length], recovered[:length]
 
 
+def trim_edges(signal):
+    """Leave out the first and last 50 ms, where the filters have start-up errors.
+
+    The recording is silent there, so no speech is lost from the measurement.
+    """
+    return signal[EDGE:-EDGE]
+
+
 def calculate_gain(reference, recovered):
     """Gain that best scales the recovered speech to the reference (least squares).
 
     Use the NOISE-FREE test only, then reuse the same gain in the noisy tests.
     """
     reference, recovered = align_signals(reference, recovered)
+    reference, recovered = trim_edges(reference), trim_edges(recovered)
     reference = reference - np.mean(reference)
     recovered = recovered - np.mean(recovered)
     return np.sum(reference * recovered) / np.sum(recovered**2)
 
 
 def prepare_for_comparison(reference, recovered, gain):
-    """Align, remove the DC offset and apply the noise-free gain."""
+    """Align, trim the edges, remove the DC offset and apply the noise-free gain."""
     reference, recovered = align_signals(reference, recovered)
+    reference, recovered = trim_edges(reference), trim_edges(recovered)
     reference = reference - np.mean(reference)
     recovered = recovered - np.mean(recovered)
     return reference, gain * recovered
@@ -105,8 +117,8 @@ def main():
     gain = calculate_gain(message, 0.5 * np.roll(message, 300))
     ref, rec = prepare_for_comparison(message, 0.5 * np.roll(message + noise, 300), gain)
     print(f"  gain = {gain:.3f} (expected 2)   "
-          f"output SNR = {calculate_output_snr(ref, rec):.2f} dB (expected 20)   "
-          f"NMSE = {calculate_nmse(ref, rec):.4f} (expected 0.01)")
+          f"output SNR = {calculate_output_snr(ref, rec):.2f} dB (expected about 20)   "
+          f"NMSE = {calculate_nmse(ref, rec):.4f} (expected about 0.01)")
 
     print("Check 2: noise-free AM")
     for mu in AM_INDICES:
