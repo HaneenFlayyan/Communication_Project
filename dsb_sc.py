@@ -5,7 +5,9 @@ import numpy as np
 
 def dsb_sc_modulate(message, fs, fc):
     """Return message * cos(2*pi*fc*t)."""
-    raise NotImplementedError
+    time = np.arange(len(message)) / fs
+    carrier = np.cos(2 * np.pi * fc * time)
+    return message * carrier
 
 
 def dsb_sc_demodulate(received, fs, fc):
