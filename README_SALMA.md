@@ -46,5 +46,3 @@ the interior. The receivers simulate synchronized, offline detection.
   reference before using the same alignment for the noisy trials.
 - The receiver-order table compares DSB-SC and SSB configurations. Comparison
   against AM index 0.9 belongs to the integrated four-method experiment.
-
-ChatGPT/Codex assisted with implementation, test automation, and documentation.
