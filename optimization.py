@@ -5,7 +5,7 @@ centred at 48 kHz, compared with the fixed baseline AM mu = 0.9.
 
 Final design: DSB-SC + pre-emphasis + adaptive Wiener filter.
 
-    python optimization.py          compare the designs, save table, plots, audio
+    python optimization.py          compare the designs, save everything in competition/
     python optimization.py --tune   repeat the parameter search
 
 Every design has transmitted power 1 and gets the same noise. The parameters were
@@ -25,9 +25,10 @@ import metrics
 from am import am_demodulate, am_modulate
 from dsb_sc import dsb_sc_demodulate, dsb_sc_modulate
 from fm import fm_demodulate, fm_modulate
-from main import FC, FS, MESSAGE_BW, PLOTS, RESULTS, SEED, SNR_DB
+from main import FC, FS, MESSAGE_BW, ROOT, SEED, SNR_DB, get_methods
 from signal_preparation import lowpass_filter, normalize_signal, prepare_message
 
+OUTPUT = ROOT / "competition"
 INPUT_SNR_DB = 10
 CHANNEL_BW = 12_000
 TUNING_SEEDS = [1, 2, 3]
@@ -194,7 +195,7 @@ def plot_results(message, table, speech):
                 ylabel="Output SNR (dB)", xticks=SNR_DB)
     axes[1].grid(alpha=0.3)
     axes[1].legend()
-    fig.savefig(PLOTS / "optimization_comparison.png", dpi=150)
+    fig.savefig(OUTPUT / "comparison.png", dpi=150)
 
     fig, axes = plt.subplots(3, 1, figsize=(12, 6.5), sharex=True, sharey=True,
                              layout="constrained")
@@ -207,8 +208,23 @@ def plot_results(message, table, speech):
         ax.set(title=title, ylabel="Amplitude")
         ax.grid(alpha=0.3)
     axes[-1].set_xlabel("Time (s)")
-    fig.savefig(PLOTS / "optimization_waveforms.png", dpi=150)
+    fig.savefig(OUTPUT / "waveforms.png", dpi=150)
     plt.close("all")
+
+
+def save_audio(message, speech):
+    """Save the speech of every method in the challenge conditions (same noise)."""
+    recordings = {"original": metrics.trim_edges(message),
+                  "baseline_AM_0.9": speech[BASELINE],
+                  "final_design": speech[FINAL]}
+    for name, (transmitter, receiver, _) in get_methods().items():
+        if name != "AM 0.9":          # already saved as the baseline
+            recordings[name.replace(" ", "_")] = test_design(
+                message, transmitter, receiver, INPUT_SNR_DB, [SEED])[3]
+    (OUTPUT / "audio").mkdir(parents=True, exist_ok=True)
+    for name, signal in recordings.items():
+        audio = 0.9 * normalize_signal(sp.resample_poly(signal, 1, 4))
+        sf.write(OUTPUT / "audio" / f"{name}.wav", audio, FS // 4)
 
 
 def main():
@@ -220,12 +236,10 @@ def main():
     print(f"Input SNR = {INPUT_SNR_DB} dB, channel = {CHANNEL_BW // 1000} kHz, "
           f"average of {len(TEST_SEEDS)} noise seeds")
     print(table.round(2).to_string(index=False))
-    table.to_csv(RESULTS / "optimization.csv", index=False)
-    for label, name in (("baseline", BASELINE), ("final", FINAL)):
-        audio = 0.9 * normalize_signal(sp.resample_poly(speech[name], 1, 4))
-        sf.write(RESULTS / f"optimization_{label}_10dB.wav", audio, FS // 4)
+    save_audio(message, speech)
+    table.to_csv(OUTPUT / "results.csv", index=False)
     plot_results(message, table, speech)
-    print("Saved the table and audio in results/ and the plots in plots/.")
+    print("Saved the table, plots and audio in competition/.")
 
 
 if __name__ == "__main__":
