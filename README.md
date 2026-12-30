@@ -2,7 +2,14 @@
 
 Communication Systems project, Birzeit University. We compare AM, DSB-SC, SSB (upper sideband) and FM for sending speech over a noisy, band-limited channel.
 
-> Status: project structure only. The functions are not implemented yet.
+## Run
+
+| Command | What it does |
+|---|---|
+| `python main.py` | All methods, both channels, every input SNR. Saves to `results/` and `plots/` |
+| `python optimization.py` | Baseline against the optimized designs. Saves to `competition/` |
+
+The random seed is 2026 for `main.py` and 2026 to 2035 for `optimization.py`.
 
 ## Setup
 
