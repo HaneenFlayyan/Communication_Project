@@ -46,3 +46,27 @@ the interior. The receivers simulate synchronized, offline detection.
   reference before using the same alignment for the noisy trials.
 - The receiver-order table compares DSB-SC and SSB configurations. Comparison
   against AM index 0.9 belongs to the integrated four-method experiment.
+
+## Results using the team channel
+
+These artifacts use the shared recording, Salma's receiver at commit
+`1ff41d0`, Joud's `channel.py` at commit `ac7ebab`, and seed 2026.
+The baseline receiver order is 8 and both transmit powers are 1.
+The measured channel-input SNR is reported alongside the requested value.
+
+- [Performance table](results/salma_team_channel/performance.csv): 20 noisy and four clean cases.
+- [Occupied bandwidth](results/salma_team_channel/bandwidth.csv) and
+  [receiver-order sweep](results/salma_team_channel/receiver_order.csv).
+- [Plots](plots/salma_team_channel) and [audio](results/salma_team_channel):
+  prepared speech and recovered speech for the clean, 0 dB, and 20 dB wide-channel cases.
+
+With a 12 kHz channel and 10 dB requested input SNR, the baseline output SNR
+was 25.21 dB for DSB-SC and 22.27 dB for SSB-USB. DSB-SC with receiver order 4
+gave 25.34 dB in the sweep. The AM index 0.9 comparison remains part of the
+integrated team evaluation.
+
+With the team channel available in `channel.py`, rerun from the repository root:
+
+```sh
+python salma_experiments.py --team-channel --output path/to/salma-results
+```
