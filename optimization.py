@@ -3,7 +3,7 @@
 Maximize the recovered speech SNR at 10 dB input SNR in a 12 kHz channel
 centred at 48 kHz, compared with the fixed baseline AM mu = 0.9.
 
-Final design: DSB-SC + pre-emphasis + adaptive Wiener filter.
+Final design: DSB-SC + pre-emphasis + adaptive Wiener filter + carrier recovery.
 
     python optimization.py          compare the designs, save everything in competition/
     python optimization.py --tune   repeat the parameter search
@@ -100,12 +100,49 @@ def wiener_filter(noisy, noise_power, smoothing=SMOOTHING):
     return cleaned[:len(noisy)]
 
 
-def dsb_wiener_receiver(received, smoothing=SMOOTHING):
-    """DSB-SC coherent detection followed by the Wiener filter."""
-    speech = dsb_sc_demodulate(received, FS, FC)
-    noise = short_time_spectrum(quadrature_output(received))
+def dsb_wiener_receiver(received, smoothing=SMOOTHING, recovery=False):
+    """DSB-SC coherent detection, optional carrier recovery, then the Wiener filter."""
+    baseband = dsb_sc_demodulate(received, FS, FC) + 1j * quadrature_output(received)
+    if recovery:
+        baseband = recover_carrier(baseband)
+    noise = short_time_spectrum(baseband.imag)
     noise_power = np.mean(np.abs(noise[:, 8:-8]) ** 2, axis=1)   # skip the edges
-    return wiener_filter(speech, noise_power, smoothing)
+    return wiener_filter(baseband.real, noise_power, smoothing)
+
+
+# --- Idea 3: carrier recovery ---------------------------------------------
+
+def estimate_carrier_error(baseband):
+    """Return (frequency error in Hz, phase error in radians).
+
+    With a carrier error the receiver gets m(t) * exp(j*error(t)). Squaring gives
+    m(t)^2 * exp(j*2*error(t)). m^2 is never negative, so it cannot cancel, and it
+    leaves a spectral line at twice the frequency error, with twice the phase.
+    """
+    # Average blocks of 5 ms: the line is at a very low frequency.
+    block = FS // 200
+    squared = metrics.trim_edges(baseband) ** 2
+    squared = squared[:len(squared) // block * block].reshape(-1, block).mean(axis=1)
+
+    points = 2**18                                        # fine frequency grid
+    spectrum = np.fft.fft(squared, points)
+    peak = np.argmax(np.abs(spectrum))
+    line_freq = np.fft.fftfreq(points, block / FS)[peak]
+    # The first block is centred at this time, not at t = 0.
+    start = (metrics.EDGE + (block - 1) / 2) / FS
+    line_phase = np.angle(spectrum[peak]) - 2 * np.pi * line_freq * start
+    return line_freq / 2, line_phase / 2
+
+
+def recover_carrier(baseband):
+    """Rotate the signal back, so speech is in the real part and noise in the imaginary.
+
+    The sign stays unknown (0 or 180 degrees): the speech may be inverted, which
+    cannot be heard.
+    """
+    frequency, phase = estimate_carrier_error(baseband)
+    t = np.arange(len(baseband)) / FS
+    return baseband * np.exp(-1j * (2 * np.pi * frequency * t + phase))
 
 
 # --- The designs ----------------------------------------------------------
@@ -125,12 +162,16 @@ DESIGNS = {     # name: (transmitter, receiver)
     "DSB-SC + pre-emphasis": (lambda m: dsb(pre_emphasis(m)),
                               lambda r: de_emphasis(dsb_sc_demodulate(r, FS, FC))),
     "DSB-SC + Wiener": (dsb, dsb_wiener_receiver),
-    "DSB-SC + both (final)": (lambda m: dsb(pre_emphasis(m)),
-                              lambda r: de_emphasis(dsb_wiener_receiver(r))),
+    "DSB-SC + both": (lambda m: dsb(pre_emphasis(m)),
+                      lambda r: de_emphasis(dsb_wiener_receiver(r))),
+    "DSB-SC + both + recovery (final)": (
+        lambda m: dsb(pre_emphasis(m)),
+        lambda r: de_emphasis(dsb_wiener_receiver(r, recovery=True))),
     "FM 8 kHz + pre-emphasis": (fm_emphasis,
                                 lambda r: de_emphasis(fm_demodulate(r, FS, FC))),
 }
-BASELINE, PLAIN, FINAL = "AM 0.9 (baseline)", "DSB-SC", "DSB-SC + both (final)"
+BASELINE, PLAIN = "AM 0.9 (baseline)", "DSB-SC"
+NO_RECOVERY, FINAL = "DSB-SC + both", "DSB-SC + both + recovery (final)"
 
 
 # --- Measurement ----------------------------------------------------------
@@ -162,6 +203,37 @@ def tune(message):
                 lambda r: de_emphasis(dsb_wiener_receiver(r, smoothing), corner),
                 INPUT_SNR_DB, TUNING_SEEDS)[0]
             print(f"  corner = {corner:4d} Hz   smoothing = {smoothing}:   {snr.mean():.2f}")
+
+
+def test_carrier_error(message):
+    """DSB-SC designs when the receiver carrier has a phase or frequency error."""
+    def offset_dsb(signal, phase_deg, freq_hz):
+        t = np.arange(len(signal)) / FS
+        return signal * np.cos(2 * np.pi * (FC + freq_hz) * t + np.deg2rad(phase_deg))
+
+    rows = []
+    for phase, freq in [(p, 0) for p in range(0, 81, 10)] + [(30, 0.5), (30, 5), (30, -20)]:
+        row = {"phase_error_deg": phase, "freq_error_hz": freq}
+        for name in (PLAIN, NO_RECOVERY, FINAL):
+            shape = (lambda m: m) if name == PLAIN else pre_emphasis
+            row[name] = test_design(message, lambda m: offset_dsb(shape(m), phase, freq),
+                                    DESIGNS[name][1], INPUT_SNR_DB, TEST_SEEDS[:3])[0].mean()
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def plot_carrier_error(table):
+    """Output SNR against the phase error."""
+    phase_only = table[table["freq_error_hz"] == 0]
+    fig, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
+    for name, marker in ((PLAIN, "o"), (NO_RECOVERY, "s"), (FINAL, "D")):
+        ax.plot(phase_only["phase_error_deg"], phase_only[name], marker=marker, label=name)
+    ax.set(title="Effect of a carrier phase error (10 dB input SNR, 12 kHz channel)",
+           xlabel="Phase error (degrees)", ylabel="Output SNR (dB)")
+    ax.grid(alpha=0.3)
+    ax.legend()
+    fig.savefig(OUTPUT / "carrier_recovery.png", dpi=150)
+    plt.close(fig)
 
 
 def compare_designs(message):
@@ -239,7 +311,13 @@ def main():
     save_audio(message, speech)
     table.to_csv(OUTPUT / "results.csv", index=False)
     plot_results(message, table, speech)
-    print("Saved the table, plots and audio in competition/.")
+
+    errors = test_carrier_error(message)
+    print("\nOutput SNR (dB) with a carrier error at the receiver")
+    print(errors.round(1).to_string(index=False))
+    errors.to_csv(OUTPUT / "carrier_recovery.csv", index=False)
+    plot_carrier_error(errors)
+    print("\nSaved the table, plots and audio in competition/.")
 
 
 if __name__ == "__main__":
