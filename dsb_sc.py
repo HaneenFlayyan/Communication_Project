@@ -5,7 +5,7 @@ from scipy.signal import butter, sosfiltfilt
 
 MESSAGE_BW = 3_000
 
-RECEIVER_ORDER = 6
+RECEIVER_ORDER = 8
 
 
 def dsb_sc_modulate(message, fs, fc):

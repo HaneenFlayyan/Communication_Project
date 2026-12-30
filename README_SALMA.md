@@ -21,7 +21,7 @@ of the Hilbert transform and the carrier sine from the DSB-SC signal, canceling
 the 47 kHz line. For 3 kHz messages, the theoretical widths are 6 kHz and 3 kHz.
 
 Both receivers multiply the RF by twice the synchronous cosine, then use a
-sixth-order Butterworth low-pass with a 3 kHz design cutoff. Forward-backward
+eighth-order Butterworth low-pass with a 3 kHz design cutoff. Forward-backward
 filtering squares the magnitude response and introduces zero phase delay in
 the interior. The receivers simulate synchronized, offline detection.
 
